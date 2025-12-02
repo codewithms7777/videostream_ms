@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Stream Selection</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #f0f0f0;
+        }
+        .selection-container {
+            display: flex;
+            gap: 20px;
+        }
+        .selection-container a {
+            text-decoration: none;
+        }
+        .selection-button {
+            padding: 20px 40px;
+            font-size: 24px;
+            font-weight: bold;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: background-color 0.3s, transform 0.1s;
+            text-align: center;
+            min-width: 200px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .host-button {
+            background-color: #4CAF50; /* Green */
+            color: white;
+        }
+        .viewer-button {
+            background-color: #2196F3; /* Blue */
+            color: white;
+        }
+        .selection-button:hover {
+            opacity: 0.9;
+            transform: translateY(-2px);
+        }
+    </style>
+</head>
+<body>
+    <h1>Choose Your Role</h1>
+    <div class="selection-container">
+        <a href="host.html">
+            <button class="selection-button host-button">
+                Become Host (Streamer) 🎤
+            </button>
+        </a>
+        <a href="viewer.html">
+            <button class="selection-button viewer-button">
+                Become Viewer (Join Stream) 👀
+            </button>
+        </a>
+    </div>
+</body>
+</html>

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Viewer Live Stream</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <h2>Live Stream</h2>
+  <video id="viewerVideo" autoplay playsinline></video>
+  <div class="viewer-count">Viewers: <span id="viewerCount">0</span></div>
+
+  <div class="chat-container">
+    <div class="messages" id="messages"></div>
+    <div class="chat-form">
+      <input id="chatInput" placeholder="Type message..." />
+      <button id="sendBtn">Send</button>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    const remoteVideo = document.getElementById("viewerVideo");
+    const messagesEl = document.getElementById("messages");
+    const chatInput = document.getElementById("chatInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const viewerCountEl = document.getElementById("viewerCount");
+
+    let hostId = null; 
+
+    // Configure RTCPeerConnection with STUN server
+    let pc = new RTCPeerConnection({
+        iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' }
+        ]
+    });
+
+    // --- CRITICAL FIX: Click-to-Play Logic ---
+    function enablePlayback() {
+        remoteVideo.play()
+            .then(() => {
+                console.log("Playback enabled by user interaction.");
+                // Remove the listener once playback starts successfully
+                remoteVideo.removeEventListener('click', enablePlayback);
+                // Optional: You could display a "Click to Play" message on the screen before this.
+            })
+            .catch(error => {
+                console.error("Manual play failed (Browser policy may be too strict):", error);
+            });
+    }
+
+    // Attach the click-to-play function to the video element
+    remoteVideo.addEventListener('click', enablePlayback);
+
+    // When the host's video/audio tracks arrive, attach them to the video element
+    pc.ontrack = e => { 
+        if (remoteVideo.srcObject !== e.streams[0]) {
+            remoteVideo.srcObject = e.streams[0]; 
+            console.log("Remote stream attached successfully. Waiting for user interaction...");
+            
+            // Note: We DO NOT call remoteVideo.play() here. The click listener handles it.
+        }
+    };
+
+    // ICE Candidate: Only send if hostId is known
+    pc.onicecandidate = e => {
+      if(e.candidate && hostId) {
+        socket.emit("ice-candidate", { target: hostId, candidate: e.candidate });
+      }
+    };
+
+    socket.emit("viewer-join", socket.id);
+
+    // Receive host info from server
+    socket.on("host-info", data => {
+      hostId = data.hostId;
+      console.log("Received host ID: " + hostId);
+    });
+
+    // Handle Offer from Host
+    socket.on("offer", data => {
+      hostId = data.hostId; 
+      pc.setRemoteDescription(new RTCSessionDescription(data.sdp))
+        .then(() => pc.createAnswer())
+        .then(answer => pc.setLocalDescription(answer))
+        .then(() => {
+          socket.emit("answer", { target: hostId, sdp: pc.localDescription, viewerId: socket.id });
+        });
+    });
+
+    // Handle incoming ICE candidates from Host
+    socket.on("ice-candidate", data => {
+      if(data.candidate) pc.addIceCandidate(new RTCIceCandidate(data.candidate));
+    });
+
+    // --- Chat Logic ---
+    sendBtn.addEventListener("click", () => {
+      const msg = chatInput.value.trim();
+      if(msg === "") return;
+      socket.emit("chat-message", msg);
+      messagesEl.innerHTML += `<div><b>You (Viewer):</b> ${msg}</div>`;
+      chatInput.value = "";
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    });
+
+    socket.on("chat-message", data => {
+      if(data.sender === "Host") {
+        messagesEl.innerHTML += `<div><b>Host:</b> ${data.message}</div>`;
+      }
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    });
+
+    // Update viewer count
+    socket.on("viewer-count", c => { viewerCountEl.innerText = c; });
+</script>
+</body>
+</html>

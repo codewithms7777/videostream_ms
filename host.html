@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Host Live Stream</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <h2>Host Camera Feed</h2>
+  <video id="hostVideo" autoplay playsinline muted></video>
+  <div class="viewer-count">Viewers: <span id="viewerCount">0</span></div>
+
+  <div class="chat-container">
+    <div class="messages" id="messages"></div>
+    <div class="chat-form">
+      <input id="chatInput" placeholder="Type message..." />
+      <button id="sendBtn">Send</button>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    const localVideo = document.getElementById("hostVideo");
+    const viewerCountEl = document.getElementById("viewerCount");
+    const messagesEl = document.getElementById("messages");
+    const chatInput = document.getElementById("chatInput");
+    const sendBtn = document.getElementById("sendBtn");
+
+    let localStream;
+    const peers = {};
+
+    // Announce as host
+    socket.emit("host-join");
+
+    // The handler for viewer joins (forward declaration)
+    function handleViewerJoin(viewerId) {
+        if (!localStream) {
+            console.error("Local stream not ready. Blocking viewer join.");
+            // Optionally, tell the viewer to try again
+            return;
+        }
+
+        const pc = new RTCPeerConnection({
+            iceServers: [
+                { urls: 'stun:stun.l.google.com:19302' }
+            ]
+        });
+        peers[viewerId] = pc;
+
+        // CRITICAL: Add the host's media tracks to the peer connection
+        localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+
+    pc.onicecandidate = e => {
+            if(e.candidate) socket.emit("ice-candidate", { target: viewerId, candidate: e.candidate });
+        };
+
+        pc.createOffer().then(offer => pc.setLocalDescription(offer))
+            .then(() => socket.emit("offer", { target: viewerId, sdp: pc.localDescription }));
+    }
+
+    // Camera: Get host's local video and audio stream
+    navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+        .then(stream => { 
+            // 1. SUCCESS: Stream acquired, display locally
+            localVideo.srcObject = stream; 
+            localStream = stream; 
+            console.log("Camera access successful. Local stream ready.");
+            
+            // 2. IMPORTANT: NOW listen for viewer joins
+            socket.on("viewer-join", handleViewerJoin);
+
+        })
+        .catch(error => {
+            // FAILURE: Camera was blocked (likely by the mobile browser)
+            console.error("Error accessing camera/mic:", error.name, error.message);
+            alert("Camera access failed! Mobile browsers require HTTPS or may block media access over local IP (192.168.x.x).");
+        });
+
+    // 3. Receive the Answer back from the viewer
+    socket.on("answer", data => {
+      const pc = peers[data.viewerId];
+      if(pc) pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+    });
+
+    // 4. Receive incoming ICE candidates from the viewer
+    socket.on("ice-candidate", data => {
+      const pc = peers[data.senderId]; 
+      if(pc && data.candidate) pc.addIceCandidate(new RTCIceCandidate(data.candidate));
+    });
+
+    // Viewer Count (updated from server)
+    socket.on("viewer-count", count => {
+        viewerCountEl.innerText = count;
+    });
+
+    // --- Chat Logic ---
+    sendBtn.addEventListener("click", () => {
+      const msg = chatInput.value.trim();
+      if(msg === "") return;
+      socket.emit("chat-message", msg);
+      messagesEl.innerHTML += `<div><b>You (Host):</b> ${msg}</div>`; // Local display
+      chatInput.value = "";
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    });
+
+    // Handle incoming chat messages from server (only showing viewer messages here)
+    socket.on("chat-message", data => {
+      if(data.sender === "Viewer") {
+        messagesEl.innerHTML += `<div><b>Viewer:</b> ${data.message}</div>`;
+      }
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    });
+  </script>
+</body>
+</html>
