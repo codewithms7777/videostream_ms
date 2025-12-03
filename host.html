@@ -5,15 +5,29 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <h2>Host Camera Feed</h2>
-  <video id="hostVideo" autoplay playsinline muted></video>
-  <div class="viewer-count">Viewers: <span id="viewerCount">0</span></div>
-
-  <div class="chat-container">
-    <div class="messages" id="messages"></div>
-    <div class="chat-form">
-      <input id="chatInput" placeholder="Type message..." />
-      <button id="sendBtn">Send</button>
+  <div class="container">
+    <h2>🎥 Host Camera Feed</h2>
+    
+    <div class="main-content">
+      <div class="video-section">
+        <video id="hostVideo" autoplay playsinline muted class="host-video"></video>
+        
+        <div class="status-indicator status-live">LIVE NOW</div>
+        <div class="viewer-count">Viewers: <span id="viewerCount">0</span></div>
+        
+        <div class="alert" id="cameraAlert" style="display: none;">
+          Camera access required for streaming
+        </div>
+      </div>
+      
+      <div class="chat-container">
+        <h3>Live Chat</h3>
+        <div class="messages" id="messages"></div>
+        <div class="chat-form">
+          <input id="chatInput" placeholder="Type your message..." />
+          <button id="sendBtn">Send</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -25,6 +39,7 @@
     const messagesEl = document.getElementById("messages");
     const chatInput = document.getElementById("chatInput");
     const sendBtn = document.getElementById("sendBtn");
+    const cameraAlert = document.getElementById("cameraAlert");
 
     let localStream;
     const peers = {};
@@ -32,11 +47,12 @@
     // Announce as host
     socket.emit("host-join");
 
-    // The handler for viewer joins (forward declaration)
     function handleViewerJoin(viewerId) {
         if (!localStream) {
-            console.error("Local stream not ready. Blocking viewer join.");
-            // Optionally, tell the viewer to try again
+            console.error("Local stream not ready.");
+            cameraAlert.textContent = "Camera not ready - cannot connect viewer";
+            cameraAlert.style.display = 'block';
+            cameraAlert.className = 'alert alert-error';
             return;
         }
 
@@ -47,10 +63,9 @@
         });
         peers[viewerId] = pc;
 
-        // CRITICAL: Add the host's media tracks to the peer connection
         localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
 
-    pc.onicecandidate = e => {
+        pc.onicecandidate = e => {
             if(e.candidate) socket.emit("ice-candidate", { target: viewerId, candidate: e.candidate });
         };
 
@@ -58,22 +73,26 @@
             .then(() => socket.emit("offer", { target: viewerId, sdp: pc.localDescription }));
     }
 
-    // Camera: Get host's local video and audio stream
+    // Camera access
     navigator.mediaDevices.getUserMedia({ video: true, audio: true })
         .then(stream => { 
-            // 1. SUCCESS: Stream acquired, display locally
             localVideo.srcObject = stream; 
             localStream = stream; 
-            console.log("Camera access successful. Local stream ready.");
+            console.log("Camera access successful.");
+            cameraAlert.textContent = "Camera connected successfully!";
+            cameraAlert.style.display = 'block';
+            cameraAlert.className = 'alert alert-success';
+            setTimeout(() => {
+                cameraAlert.style.display = 'none';
+            }, 3000);
             
-            // 2. IMPORTANT: NOW listen for viewer joins
             socket.on("viewer-join", handleViewerJoin);
-
         })
         .catch(error => {
-            // FAILURE: Camera was blocked (likely by the mobile browser)
-            console.error("Error accessing camera/mic:", error.name, error.message);
-            alert("Camera access failed! Mobile browsers require HTTPS or may block media access over local IP (192.168.x.x).");
+            console.error("Error accessing camera/mic:", error);
+            cameraAlert.textContent = "Camera access failed! Please allow camera permissions.";
+            cameraAlert.style.display = 'block';
+            cameraAlert.className = 'alert alert-error';
         });
 
     // 3. Receive the Answer back from the viewer
@@ -88,22 +107,25 @@
       if(pc && data.candidate) pc.addIceCandidate(new RTCIceCandidate(data.candidate));
     });
 
-    // Viewer Count (updated from server)
+    // Viewer Count
     socket.on("viewer-count", count => {
         viewerCountEl.innerText = count;
     });
 
-    // --- Chat Logic ---
+    // Chat Logic
     sendBtn.addEventListener("click", () => {
       const msg = chatInput.value.trim();
       if(msg === "") return;
       socket.emit("chat-message", msg);
-      messagesEl.innerHTML += `<div><b>You (Host):</b> ${msg}</div>`; // Local display
+      messagesEl.innerHTML += `<div><b>You (Host):</b> ${msg}</div>`;
       chatInput.value = "";
       messagesEl.scrollTop = messagesEl.scrollHeight;
     });
 
-    // Handle incoming chat messages from server (only showing viewer messages here)
+    chatInput.addEventListener("keypress", (e) => {
+      if(e.key === "Enter") sendBtn.click();
+    });
+
     socket.on("chat-message", data => {
       if(data.sender === "Viewer") {
         messagesEl.innerHTML += `<div><b>Viewer:</b> ${data.message}</div>`;
