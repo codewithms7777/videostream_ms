@@ -5,15 +5,31 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <h2>Live Stream</h2>
-  <video id="viewerVideo" autoplay playsinline></video>
-  <div class="viewer-count">Viewers: <span id="viewerCount">0</span></div>
-
-  <div class="chat-container">
-    <div class="messages" id="messages"></div>
-    <div class="chat-form">
-      <input id="chatInput" placeholder="Type message..." />
-      <button id="sendBtn">Send</button>
+  <div class="container">
+    <h2>📺 Live Stream Viewer</h2>
+    
+    <div class="main-content">
+      <div class="video-section">
+        <div class="video-overlay">
+          <video id="viewerVideo" autoplay playsinline class="viewer-video"></video>
+        </div>
+        
+        <div class="status-indicator status-connected">CONNECTED</div>
+        <div class="viewer-count">Viewers: <span id="viewerCount">0</span></div>
+        
+        <div class="alert" id="streamAlert" style="display: none;">
+          Connecting to stream...
+        </div>
+      </div>
+      
+      <div class="chat-container">
+        <h3>Live Chat</h3>
+        <div class="messages" id="messages"></div>
+        <div class="chat-form">
+          <input id="chatInput" placeholder="Type your message..." />
+          <button id="sendBtn">Send</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -25,44 +41,50 @@
     const chatInput = document.getElementById("chatInput");
     const sendBtn = document.getElementById("sendBtn");
     const viewerCountEl = document.getElementById("viewerCount");
+    const streamAlert = document.getElementById("streamAlert");
 
     let hostId = null; 
 
-    // Configure RTCPeerConnection with STUN server
+    // Configure RTCPeerConnection
     let pc = new RTCPeerConnection({
         iceServers: [
             { urls: 'stun:stun.l.google.com:19302' }
         ]
     });
 
-    // --- CRITICAL FIX: Click-to-Play Logic ---
+    // Click-to-Play Logic
     function enablePlayback() {
         remoteVideo.play()
             .then(() => {
                 console.log("Playback enabled by user interaction.");
-                // Remove the listener once playback starts successfully
-                remoteVideo.removeEventListener('click', enablePlayback);
-                // Optional: You could display a "Click to Play" message on the screen before this.
+                streamAlert.textContent = "Stream playing!";
+                streamAlert.className = 'alert alert-success';
+                setTimeout(() => {
+                    streamAlert.style.display = 'none';
+                }, 2000);
             })
             .catch(error => {
-                console.error("Manual play failed (Browser policy may be too strict):", error);
+                console.error("Manual play failed:", error);
+                streamAlert.textContent = "Click the video to start playback";
+                streamAlert.className = 'alert alert-error';
+                streamAlert.style.display = 'block';
             });
     }
 
-    // Attach the click-to-play function to the video element
     remoteVideo.addEventListener('click', enablePlayback);
 
-    // When the host's video/audio tracks arrive, attach them to the video element
+    // When the host's video/audio tracks arrive
     pc.ontrack = e => { 
         if (remoteVideo.srcObject !== e.streams[0]) {
             remoteVideo.srcObject = e.streams[0]; 
-            console.log("Remote stream attached successfully. Waiting for user interaction...");
-            
-            // Note: We DO NOT call remoteVideo.play() here. The click listener handles it.
+            console.log("Stream received.");
+            streamAlert.textContent = "Stream connected! Click video to play.";
+            streamAlert.className = 'alert alert-success';
+            streamAlert.style.display = 'block';
         }
     };
 
-    // ICE Candidate: Only send if hostId is known
+    // ICE Candidate
     pc.onicecandidate = e => {
       if(e.candidate && hostId) {
         socket.emit("ice-candidate", { target: hostId, candidate: e.candidate });
@@ -71,10 +93,10 @@
 
     socket.emit("viewer-join", socket.id);
 
-    // Receive host info from server
+    // Receive host info
     socket.on("host-info", data => {
       hostId = data.hostId;
-      console.log("Received host ID: " + hostId);
+      console.log("Connected to host: " + hostId);
     });
 
     // Handle Offer from Host
@@ -85,15 +107,20 @@
         .then(answer => pc.setLocalDescription(answer))
         .then(() => {
           socket.emit("answer", { target: hostId, sdp: pc.localDescription, viewerId: socket.id });
+        })
+        .catch(error => {
+          console.error("Error setting up connection:", error);
+          streamAlert.textContent = "Connection error. Try refreshing.";
+          streamAlert.className = 'alert alert-error';
         });
     });
 
-    // Handle incoming ICE candidates from Host
+    // Handle incoming ICE candidates
     socket.on("ice-candidate", data => {
       if(data.candidate) pc.addIceCandidate(new RTCIceCandidate(data.candidate));
     });
 
-    // --- Chat Logic ---
+    // Chat Logic
     sendBtn.addEventListener("click", () => {
       const msg = chatInput.value.trim();
       if(msg === "") return;
@@ -101,6 +128,10 @@
       messagesEl.innerHTML += `<div><b>You (Viewer):</b> ${msg}</div>`;
       chatInput.value = "";
       messagesEl.scrollTop = messagesEl.scrollHeight;
+    });
+
+    chatInput.addEventListener("keypress", (e) => {
+      if(e.key === "Enter") sendBtn.click();
     });
 
     socket.on("chat-message", data => {
@@ -111,7 +142,9 @@
     });
 
     // Update viewer count
-    socket.on("viewer-count", c => { viewerCountEl.innerText = c; });
-</script>
+    socket.on("viewer-count", c => { 
+      viewerCountEl.innerText = c; 
+    });
+  </script>
 </body>
 </html>
